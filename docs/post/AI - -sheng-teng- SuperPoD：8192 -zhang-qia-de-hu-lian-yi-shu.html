@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://zhaojjjjjj.github.io/post/AI%20-%20-sheng-teng-%20SuperPoD%EF%BC%9A8192%20-zhang-qia-de-hu-lian-yi-shu.html">
 <meta property="og:image" content="https://avatars.githubusercontent.com/u/102017381?v=4">
 <title>AI - 昇腾 SuperPoD：8192 张卡的互联艺术</title>
-<link href="//unpkg.com/@wooorm/starry-night@2.1.1/style/both.css" rel="stylesheet">
+
 
 
 <style>
@@ -189,13 +189,14 @@ a:hover .chip,.post-row:hover .chip{border-color:var(--accent-line);color:var(--
 <p>2026 年 7 月，华为昇腾 Atlas 950 SuperPoD 在 WAIC 首秀：单机柜 8192 张 950DT 卡互联，FP8 算力 8 EFLOPS，为业界最大规模超节点。媒体都在报"8 EFLOPS"，但 FLOPS 是纸面数字——<strong>万亿模型训练里，决定成败的从来不是算力，是通信。</strong></p>
 <h1>一、通信是万亿训练的第一杀手</h1>
 <p>一个同步步骤里发生什么：</p>
-<div class="highlight highlight-source-python"><pre class="notranslate"><span class="pl-c"># 数据并行：每张卡算完梯度，必须 all-reduce 同步</span>
-<span class="pl-c"># 8192 张卡，每张的梯度 10GB</span>
-<span class="pl-c"># all-reduce 通信量 ≈ 2 × 10GB × (8192-1)/8192 ≈ 20GB 每卡每步</span>
+<pre lang="python" class="notranslate"><code class="notranslate"># 数据并行：每张卡算完梯度，必须 all-reduce 同步
+# 8192 张卡，每张的梯度 10GB
+# all-reduce 通信量 ≈ 2 × 10GB × (8192-1)/8192 ≈ 20GB 每卡每步
 
-<span class="pl-s1">step_time</span> <span class="pl-c1">=</span> <span class="pl-s1">compute_time</span> <span class="pl-c1">+</span> <span class="pl-s1">comm_time</span>
-<span class="pl-c"># compute_time: 2 秒（8 EFLOPS 分摊）</span>
-<span class="pl-c"># comm_time: 取决于互联带宽</span></pre></div>
+step_time = compute_time + comm_time
+# compute_time: 2 秒（8 EFLOPS 分摊）
+# comm_time: 取决于互联带宽
+</code></pre>
 <p>MFU（模型算力利用率）的公式残酷而诚实：<code class="notranslate">MFU = compute / (compute + comm)</code>。当通信占到一半，8 EFLOPS 的纸面算力实际只发挥 4 EFLOPS——<strong>你花 10 万张卡的钱，只得到 5 万张卡的效果</strong>。2024-2025 年，大多数万亿训练的 MFU 徘徊在 30-40%，省下来的全是被通信吃掉的。</p>
 <h1>二、拓扑：3300 万条链路的替代方案</h1>
 <p>8192 张卡全互联需要 8192×8191/2 ≈ 3300 万条物理链路——不可能。于是问题变成：<strong>用最少的链路，让任意两张卡之间的"距离"最短。</strong></p>
