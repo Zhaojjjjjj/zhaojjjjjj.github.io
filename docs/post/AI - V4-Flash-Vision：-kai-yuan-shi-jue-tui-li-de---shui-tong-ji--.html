@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://zhaojjjjjj.github.io/post/AI%20-%20V4-Flash-Vision%EF%BC%9A-kai-yuan-shi-jue-tui-li-de---shui-tong-ji--.html">
 <meta property="og:image" content="https://avatars.githubusercontent.com/u/102017381?v=4">
 <title>AI - V4-Flash-Vision：开源视觉推理的"水桶机"</title>
-<link href="//unpkg.com/@wooorm/starry-night@2.1.1/style/both.css" rel="stylesheet">
+
 
 
 <style>
@@ -194,12 +194,13 @@ a:hover .chip,.post-row:hover .chip{border-color:var(--accent-line);color:var(--
 <p>视觉为什么贵？一张 1024×1024 的图，切成 patch 进模型，是 <strong>1000+ 个图像 token</strong>——相当于 3000 个文本 token。而视觉任务（质检、打标、文档解析）恰恰是<strong>高频、批量、对单次质量要求不高</strong>的场景。<strong>用 Pro Vision 跑 100 万张产品图，账单是 $2000；用 Flash Vision，是 $200。</strong> 10 倍差价，决定了一个场景能不能做。</p>
 <h1>二、视觉蒸馏：2026 年的新课题</h1>
 <p>文本蒸馏大家都会了（老师输出文本，学生模仿）。<strong>视觉蒸馏难在哪？</strong></p>
-<div class="highlight highlight-source-python"><pre class="notranslate"><span class="pl-c"># 文本蒸馏：输出是离散的 token 分布</span>
-<span class="pl-s1">teacher_logits</span> <span class="pl-c1">=</span> <span class="pl-en">teacher</span>(<span class="pl-s1">text</span>)            <span class="pl-c"># [vocab_size]</span>
-<span class="pl-s1">student_loss</span> <span class="pl-c1">=</span> <span class="pl-en">KL</span>(<span class="pl-en">student</span>(<span class="pl-s1">text</span>) <span class="pl-c1">/</span> <span class="pl-c1">T</span>, <span class="pl-s1">teacher_logits</span> <span class="pl-c1">/</span> <span class="pl-c1">T</span>)
+<pre lang="python" class="notranslate"><code class="notranslate"># 文本蒸馏：输出是离散的 token 分布
+teacher_logits = teacher(text)            # [vocab_size]
+student_loss = KL(student(text) / T, teacher_logits / T)
 
-<span class="pl-c"># 视觉蒸馏：输出包含"图像理解"，没有显式的"答案分布"</span>
-<span class="pl-c"># 老师"看到"了什么？——藏在中间层里，不在输出里</span></pre></div>
+# 视觉蒸馏：输出包含"图像理解"，没有显式的"答案分布"
+# 老师"看到"了什么？——藏在中间层里，不在输出里
+</code></pre>
 <p>V4-Flash-Vision 的路线（从公开信息看）：<strong>V4-Pro-Vision 当老师</strong>，不只蒸馏最终答案，还蒸馏"视觉-文本对齐"的中间表示——</p>
 <ol>
 <li><strong>对齐蒸馏</strong>：老师把"图像 patch"和"文本 token"对齐的方式（cross-attention 的权重分布），学生模仿。<strong>学的不只是"答案"，是"怎么看"。</strong></li>
