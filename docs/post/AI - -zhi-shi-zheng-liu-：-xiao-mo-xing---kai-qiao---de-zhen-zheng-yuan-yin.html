@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://zhaojjjjjj.github.io/post/AI%20-%20-zhi-shi-zheng-liu-%EF%BC%9A-xiao-mo-xing---kai-qiao---de-zhen-zheng-yuan-yin.html">
 <meta property="og:image" content="https://avatars.githubusercontent.com/u/102017381?v=4">
 <title>AI - 知识蒸馏：小模型"开窍"的真正原因</title>
-
+<link href="//unpkg.com/@wooorm/starry-night@2.1.1/style/both.css" rel="stylesheet">
 
 
 <style>
@@ -198,12 +198,11 @@ a:hover .chip,.post-row:hover .chip{border-color:var(--accent-line);color:var(--
 <p>这就是蒸馏效率惊人的根本原因：<strong>每个训练样本携带的信息密度变了</strong>，学生用少得多的数据，学到接近老师的认知结构。</p>
 <h1>二、温度：把分布"捂软"的机制</h1>
 <p>软标签不是天然就软的。老师输出的 logits 经过普通 softmax，本来就很硬（top1 概率 0.99，其他接近 0）。蒸馏引入<strong>温度 T</strong>：</p>
-<pre lang="python" class="notranslate"><code class="notranslate"># T 越大，分布越平坦，暗知识释放得越多
-soft_targets = softmax(teacher_logits / T)   # T 通常取 2~8
+<div class="highlight highlight-source-python"><pre class="notranslate"><span class="pl-c"># T 越大，分布越平坦，暗知识释放得越多</span>
+<span class="pl-s1">soft_targets</span> <span class="pl-c1">=</span> <span class="pl-en">softmax</span>(<span class="pl-s1">teacher_logits</span> <span class="pl-c1">/</span> <span class="pl-c1">T</span>)   <span class="pl-c"># T 通常取 2~8</span>
 
-loss = alpha * T**2 * KL(student_logits / T, soft_targets) \
-     + (1 - alpha) * CE(student_logits, hard_labels)
-</code></pre>
+<span class="pl-s1">loss</span> <span class="pl-c1">=</span> <span class="pl-s1">alpha</span> <span class="pl-c1">*</span> <span class="pl-c1">T</span><span class="pl-c1">**</span><span class="pl-c1">2</span> <span class="pl-c1">*</span> <span class="pl-en">KL</span>(<span class="pl-s1">student_logits</span> <span class="pl-c1">/</span> <span class="pl-c1">T</span>, <span class="pl-s1">soft_targets</span>) \
+     <span class="pl-c1">+</span> (<span class="pl-c1">1</span> <span class="pl-c1">-</span> <span class="pl-s1">alpha</span>) <span class="pl-c1">*</span> <span class="pl-en">CE</span>(<span class="pl-s1">student_logits</span>, <span class="pl-s1">hard_labels</span>)</pre></div>
 <p>两项各司其职：KL 项模仿老师的分布，CE 项别忘了标准答案。<code class="notranslate">T**2</code> 是数学补偿——温度把梯度压小了，得乘回来。</p>
 <p><strong>T 太小</strong>：分布接近 one-hot，蒸馏退化成普通训练，等于白蒸。<strong>T 太大</strong>：分布接近均匀，老师说什么都像没说。调蒸馏，先调 T——这是第一超参，优先级比学习率还高。</p>
 <p>细节：老师和学生要用<strong>同一个 T</strong>。学生这边的 logits 也要除以 T 再做 softmax，否则两边不在一个尺度上，KL 散度算出来是错的。</p>
