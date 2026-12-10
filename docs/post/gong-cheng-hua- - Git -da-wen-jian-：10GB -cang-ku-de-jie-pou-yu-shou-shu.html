@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://zhaojjjjjj.github.io/post/gong-cheng-hua-%20-%20Git%20-da-wen-jian-%EF%BC%9A10GB%20-cang-ku-de-jie-pou-yu-shou-shu.html">
 <meta property="og:image" content="https://avatars.githubusercontent.com/u/102017381?v=4">
 <title>工程化 - Git 大文件：10GB 仓库的解剖与手术</title>
-
+<link href="//unpkg.com/@wooorm/starry-night@2.1.1/style/both.css" rel="stylesheet">
 
 
 <style>
@@ -187,15 +187,14 @@ a:hover .chip,.post-row:hover .chip{border-color:var(--accent-line);color:var(--
 </blockquote>
 <h1>Git 大文件：10GB 仓库的解剖与手术</h1>
 <p>先确诊，两个命令：</p>
-<pre lang="bash" class="notranslate"><code class="notranslate">$ du -sh .git
+<div class="highlight highlight-source-shell"><pre class="notranslate">$ du -sh .git
 10G
 
 $ git rev-list --objects --all \
-  | git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)' \
-  | awk '/^blob/ {print $3, $4}' | sort -rn | head -5
+  <span class="pl-k">|</span> git cat-file --batch-check=<span class="pl-s"><span class="pl-pds">'</span>%(objecttype) %(objectname) %(objectsize) %(rest)<span class="pl-pds">'</span></span> \
+  <span class="pl-k">|</span> awk <span class="pl-s"><span class="pl-pds">'</span>/^blob/ {print $3, $4}<span class="pl-pds">'</span></span> <span class="pl-k">|</span> sort -rn <span class="pl-k">|</span> head -5
 2147483648 assets/demo.mp4
-1879048192 models/weights.bin
-</code></pre>
+1879048192 models/weights.bin</pre></div>
 <p>2GB 的视频改 10 次，1.8GB 的模型权重——三个文件占 .git 的 60%。</p>
 <h1>一、为什么 Git 怕大文件：基因问题，不是 bug</h1>
 <p>Git 的设计假设是<strong>文本、小文件、高频变更</strong>。每个版本存文件全量快照，再用 delta 压缩去重——文本改一行只多存一点，但<strong>二进制文件的 delta 压缩基本无效</strong>：</p>
@@ -214,33 +213,30 @@ size 2147483648
 <p>关键细节：已有大文件迁进 LFS，<code class="notranslate">git lfs migrate import --include="*.mp4" --everything</code>——注意 <code class="notranslate">--everything</code> 重写<strong>所有分支</strong>历史，commit hash 全变，团队重 clone。<strong>LFS 迁移和历史清理在"重写历史"上没有本质区别</strong>，区别只在：前者把大文件变指针留历史（可追溯），后者彻底删除（更干净更小）。选哪个，看你在乎"可追溯"还是"体积"。</p>
 <h1>三、历史手术：filter-repo，和不动刀的微创方案</h1>
 <p>污染了的历史，重写。现代工具是 <code class="notranslate">git-filter-repo</code>（<code class="notranslate">git filter-branch</code> 的官方继任者）：</p>
-<pre lang="bash" class="notranslate"><code class="notranslate">pip install git-filter-repo
-# 一刀切：删历史中所有 &gt;100MB 的文件（.git 10GB → 800MB）
+<div class="highlight highlight-source-shell"><pre class="notranslate">pip install git-filter-repo
+<span class="pl-c"><span class="pl-c">#</span> 一刀切：删历史中所有 &gt;100MB 的文件（.git 10GB → 800MB）</span>
 git filter-repo --strip-blobs-bigger-than 100M --force
-# 精细：只删特定文件
-git filter-repo --path assets/demo.mp4 --invert-paths --force
-</code></pre>
+<span class="pl-c"><span class="pl-c">#</span> 精细：只删特定文件</span>
+git filter-repo --path assets/demo.mp4 --invert-paths --force</pre></div>
 <p><strong>重写历史 = 所有 commit hash 改变</strong>：全员删库重 clone、open 的 PR 重提、挑没人的时间干。操作顺序：先 <code class="notranslate">git clone --mirror</code> 备份，等所有人 push 完再动手，强制 push，发公告。漏一步就有人丢代码。</p>
 <p>不想动刀？Git 近年的两个"微创"方案：</p>
-<pre lang="bash" class="notranslate"><code class="notranslate"># Partial clone：只下 commit 和 tree 结构，blob 按需下载
-git clone --filter=blob:none &lt;url&gt;
-# Sparse checkout：monorepo 里只检出自己的目录
+<div class="highlight highlight-source-shell"><pre class="notranslate"><span class="pl-c"><span class="pl-c">#</span> Partial clone：只下 commit 和 tree 结构，blob 按需下载</span>
+git clone --filter=blob:none <span class="pl-k">&lt;</span>url<span class="pl-k">&gt;</span>
+<span class="pl-c"><span class="pl-c">#</span> Sparse checkout：monorepo 里只检出自己的目录</span>
 git sparse-checkout init --cone
-git sparse-checkout set apps/web
-</code></pre>
+git sparse-checkout <span class="pl-c1">set</span> apps/web</pre></div>
 <p>不治本——服务器上 10GB 还在——但<strong>把历史包袱从每个人的日常操作里摘出去</strong>，性价比极高。适合"手术排期中，先让大家跑起来"的过渡期。</p>
 <h1>四、釜底抽薪：别放 Git 里，和让钩子说"不"</h1>
 <p>有些文件从一开始就不该进 Git：模型权重去 HuggingFace Hub/S3，视频素材去 CDN/OSS，构建产物去 CI Artifacts，大数据集用 DVC（"Git 管代码，DVC 管数据"，<code class="notranslate">dvc add</code> 生成指针文件，<code class="notranslate">dvc push</code> 推数据到 S3，版本体验和 Git 对齐）。</p>
 <p>如果膨胀根源是"什么都往一个仓库塞"，判断标准很简单：<strong>这两部分代码的变更节奏一样吗？</strong> 一天发三版的 UI 和一季度更新的模型权重硬塞一起，互相交税。按疼痛程度渐进：先 sparse checkout 止痛，再评估拆分——<strong>别为架构洁癖而拆，为具体的痛而拆。</strong></p>
 <p>治完病要防复发。靠"自觉"最不可靠——半年后一定有新人 <code class="notranslate">git add</code> 2GB 视频。让钩子说"不"：</p>
-<pre lang="bash" class="notranslate"><code class="notranslate"># .git/hooks/pre-commit
-oversized=$(git diff --cached --name-only --diff-filter=A \
-  | xargs -I{} sh -c 'test -f "{}" &amp;&amp; [ $(stat -c%s "{}") -gt 52428800 ] &amp;&amp; echo "{}"')
-if [ -n "$oversized" ]; then
-  echo "文件超过 50MB，请走 Git LFS 或外部存储"
-  exit 1
-fi
-</code></pre>
+<div class="highlight highlight-source-shell"><pre class="notranslate"><span class="pl-c"><span class="pl-c">#</span> .git/hooks/pre-commit</span>
+oversized=<span class="pl-s"><span class="pl-pds">$(</span>git diff --cached --name-only --diff-filter=A \</span>
+<span class="pl-s">  <span class="pl-k">|</span> xargs -I{} sh -c <span class="pl-s"><span class="pl-pds">'</span>test -f "{}" &amp;&amp; [ $(stat -c%s "{}") -gt 52428800 ] &amp;&amp; echo "{}"<span class="pl-pds">'</span></span><span class="pl-pds">)</span></span>
+<span class="pl-k">if</span> [ <span class="pl-k">-n</span> <span class="pl-s"><span class="pl-pds">"</span><span class="pl-smi">$oversized</span><span class="pl-pds">"</span></span> ]<span class="pl-k">;</span> <span class="pl-k">then</span>
+  <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span>文件超过 50MB，请走 Git LFS 或外部存储<span class="pl-pds">"</span></span>
+  <span class="pl-c1">exit</span> 1
+<span class="pl-k">fi</span></pre></div>
 <p>用 pre-commit 框架版本化进仓库，新同学 clone 自动就有。<strong>机制防住 95% 误操作，共识解决剩下 5% 的"我偏要"</strong>（走例外审批）。</p>
 <h1>结语</h1>
 <p>那个周五晚上，手术做完：<code class="notranslate">.git</code> 10GB→800MB，CI checkout 25 分钟→40 秒。复盘会立了三条规矩沿用至今：<strong>LFS 管现在，外部存储管未来，钩子管人心。</strong></p>
