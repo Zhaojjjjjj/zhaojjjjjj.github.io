@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://zhaojjjjjj.github.io/post/AI%20-%20-yi-%E3%80%81-tui-ce-jie-ma-%EF%BC%9A-xiao-mo-xing-cai-%EF%BC%8C-da-mo-xing-pi-gai.html">
 <meta property="og:image" content="https://avatars.githubusercontent.com/u/102017381?v=4">
 <title>AI - 一、推测解码：小模型猜，大模型批改</title>
-<link href="//unpkg.com/@wooorm/starry-night@2.1.1/style/both.css" rel="stylesheet">
+
 
 
 <style>
@@ -191,10 +191,11 @@ Decoding（逐 token 生成）：memory-bound → 瓶颈在显存带宽
 </code></pre>
 <p><strong>180 tok/s 是 decoding 的速度</strong>，瓶颈是"每生成一个 token，要把整个 KV Cache 从显存搬到计算单元"。优化 decoding，就是和内存带宽较劲。下面五式，每一式都在砍"搬运量"或"等待时间"。</p>
 <h1>一、推测解码：小模型猜，大模型批改</h1>
-<div class="highlight highlight-source-python"><pre class="notranslate"><span class="pl-c"># Speculative Decoding 的循环</span>
-<span class="pl-s1">draft_tokens</span> <span class="pl-c1">=</span> <span class="pl-s1">small_model</span>.<span class="pl-c1">generate</span>(<span class="pl-s1">prompt</span>, <span class="pl-s1">n</span><span class="pl-c1">=</span><span class="pl-c1">5</span>)      <span class="pl-c"># 小模型：快，猜 5 个</span>
-<span class="pl-s1">accepted</span>, <span class="pl-s1">n</span> <span class="pl-c1">=</span> <span class="pl-s1">big_model</span>.<span class="pl-c1">verify</span>(<span class="pl-s1">prompt</span>, <span class="pl-s1">draft_tokens</span>)  <span class="pl-c"># 大模型：并行验证，一次过</span>
-<span class="pl-c"># 接受 4 个 → 这一步生成了 4 个 token，只花了"1 次大模型推理"的时间</span></pre></div>
+<pre lang="python" class="notranslate"><code class="notranslate"># Speculative Decoding 的循环
+draft_tokens = small_model.generate(prompt, n=5)      # 小模型：快，猜 5 个
+accepted, n = big_model.verify(prompt, draft_tokens)  # 大模型：并行验证，一次过
+# 接受 4 个 → 这一步生成了 4 个 token，只花了"1 次大模型推理"的时间
+</code></pre>
 <p>核心洞察：<strong>大模型验证 5 个 token 的时间 ≈ 生成 1 个 token 的时间</strong>（因为验证是并行的）。只要小模型猜得准（接受率高），提速就是 3-4 倍。</p>
 <p>接受率是关键：代码任务的接受率最高（语法高度结构化，小模型容易猜对），开放式写作最低。<strong>K2.7 是 Code 高速版——选了接受率最高的场景</strong>，这是产品层面的聪明。</p>
 <h1>二、PagedAttention：把显存碎片清零</h1>
