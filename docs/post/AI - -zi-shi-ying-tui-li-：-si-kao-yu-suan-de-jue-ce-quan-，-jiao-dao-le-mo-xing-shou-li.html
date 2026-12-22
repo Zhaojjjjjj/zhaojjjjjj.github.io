@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://zhaojjjjjj.github.io/post/AI%20-%20-zi-shi-ying-tui-li-%EF%BC%9A-si-kao-yu-suan-de-jue-ce-quan-%EF%BC%8C-jiao-dao-le-mo-xing-shou-li.html">
 <meta property="og:image" content="https://avatars.githubusercontent.com/u/102017381?v=4">
 <title>AI - 自适应推理：思考预算的决策权，交到了模型手里</title>
-
+<link href="//unpkg.com/@wooorm/starry-night@2.1.1/style/both.css" rel="stylesheet">
 
 
 <style>
@@ -190,12 +190,11 @@ a:hover .chip,.post-row:hover .chip{border-color:var(--accent-line);color:var(--
 <p>查了一圈，根因不在我们这边：模型供应商把默认推理模式从"固定思考预算"切到了"自适应推理"。同一个问题，模型自己决定想多深。这就是过去一年最大的范式转移：<strong>思考预算的决策权，从开发者手里，交到了模型自己手里</strong>。</p>
 <h1>一、从"手动挡"到"自动挡"</h1>
 <p>自适应之前，思考预算是个超参，开发者手动指定：</p>
-<pre lang="python" class="notranslate"><code class="notranslate"># 手动挡：你来决定想多深，不管难易都烧满 10000
-response = client.messages.create(
-    model="claude-4",
-    thinking={"type": "enabled", "budget_tokens": 10000},
-)
-</code></pre>
+<div class="highlight highlight-source-python"><pre class="notranslate"><span class="pl-c"># 手动挡：你来决定想多深，不管难易都烧满 10000</span>
+<span class="pl-s1">response</span> <span class="pl-c1">=</span> <span class="pl-s1">client</span>.<span class="pl-c1">messages</span>.<span class="pl-c1">create</span>(
+    <span class="pl-s1">model</span><span class="pl-c1">=</span><span class="pl-s">"claude-4"</span>,
+    <span class="pl-s1">thinking</span><span class="pl-c1">=</span>{<span class="pl-s">"type"</span>: <span class="pl-s">"enabled"</span>, <span class="pl-s">"budget_tokens"</span>: <span class="pl-c1">10000</span>},
+)</pre></div>
 <p>简单问题（"翻译这句话"）和困难问题（"证明这个定理"）烧同样的预算——前者浪费钱，后者可能还不够。自适应之后调用签名没变，内部变了：简单问题 ~0 token 直接答，数学证明 ~20K token。看起来只是少了一个参数，<strong>但问题是：模型凭什么知道一个问题有多难？</strong></p>
 <h1>二、难度估计的三档实现</h1>
 <p>核心是一个<strong>难度估计</strong>环节，业界三种实现：</p>
@@ -233,12 +232,11 @@ response = client.messages.create(
 </table></markdown-accessiblity-table>
 <p>注意过思考的延迟代价：20K token 按 50 token/s 就是 400 秒。用户问"今天星期几"，等 6 分钟拿到正确答案——<strong>这比答错更侮辱人</strong>。</p>
 <p>所以工程化的第一件事不是调分类器，而是<strong>给两种死法分别设防线</strong>：</p>
-<pre lang="python" class="notranslate"><code class="notranslate">response = client.chat.completions.create(
-    model="gpt-5.1",
-    reasoning_effort="adaptive",
-    max_reasoning_tokens=8000,  # 防线：再自适应也不能超过这个数
-)
-</code></pre>
+<div class="highlight highlight-source-python"><pre class="notranslate"><span class="pl-s1">response</span> <span class="pl-c1">=</span> <span class="pl-s1">client</span>.<span class="pl-c1">chat</span>.<span class="pl-c1">completions</span>.<span class="pl-c1">create</span>(
+    <span class="pl-s1">model</span><span class="pl-c1">=</span><span class="pl-s">"gpt-5.1"</span>,
+    <span class="pl-s1">reasoning_effort</span><span class="pl-c1">=</span><span class="pl-s">"adaptive"</span>,
+    <span class="pl-s1">max_reasoning_tokens</span><span class="pl-c1">=</span><span class="pl-c1">8000</span>,  <span class="pl-c"># 防线：再自适应也不能超过这个数</span>
+)</pre></div>
 <p><strong>自适应不等于无上限。</strong> 以前 budget 写在代码里看得见，现在藏在模型肚子里——看不见的预算最容易失控。</p>
 <h1>五、被低估的第三种成本：延迟方差</h1>
 <p>思考 token 顺序生成，20K token 就是 400 秒干等——这 400 秒里，你的并发连接还被占着。自适应有个隐蔽的系统性代价：<strong>思考深度的方差，直接变成延迟的方差，进而变成容量规划的噩梦</strong>。</p>
