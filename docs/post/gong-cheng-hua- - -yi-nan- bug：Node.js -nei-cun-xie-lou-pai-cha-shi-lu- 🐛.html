@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://zhaojjjjjj.github.io/post/gong-cheng-hua-%20-%20-yi-nan-%20bug%EF%BC%9ANode.js%20-nei-cun-xie-lou-pai-cha-shi-lu-%20%F0%9F%90%9B.html">
 <meta property="og:image" content="https://avatars.githubusercontent.com/u/102017381?v=4">
 <title>工程化 - 疑难 bug：Node.js 内存泄漏排查实录 🐛</title>
-<link href="//unpkg.com/@wooorm/starry-night@2.1.1/style/both.css" rel="stylesheet">
+
 
 
 <style>
@@ -196,45 +196,50 @@ a:hover .chip,.post-row:hover .chip{border-color:var(--accent-line);color:var(--
 <p>慢性泄漏最坑的地方在于<strong>它永远在"还行"的区间里</strong>：监控阈值设的是"内存 &gt; 80% 告警"，而泄漏让内存在 40%→80% 之间缓慢爬，告警响起时离 OOM 只剩几小时。等你把阈值调低，又会被正常的流量毛刺打扰。这类问题，靠阈值监控是抓不住的，得靠<strong>趋势</strong>——"heapUsed 的 7 天斜率是否为正"，比"当前值"有用得多。</p>
 <h2>第一步：先证明是泄漏，不是 GC 偷懒</h2>
 <p>V8 的 GC 是懒惰的：堆里有空闲时，它没动力全量回收。所以"内存涨了"不等于"泄漏了"。排查的第一步永远是排除法：</p>
-<div class="highlight highlight-source-shell"><pre class="notranslate">node --expose-gc app.js</pre></div>
+<pre lang="bash" class="notranslate"><code class="notranslate">node --expose-gc app.js
+</code></pre>
 <p>然后在代码里定时手动触发：</p>
-<div class="highlight highlight-source-js"><pre class="notranslate"><span class="pl-en">setInterval</span><span class="pl-kos">(</span><span class="pl-kos">(</span><span class="pl-kos">)</span> <span class="pl-c1">=&gt;</span> <span class="pl-kos">{</span>
-  <span class="pl-s1">global</span><span class="pl-kos">.</span><span class="pl-en">gc</span><span class="pl-kos">(</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
-  <span class="pl-k">const</span> <span class="pl-s1">used</span> <span class="pl-c1">=</span> <span class="pl-s1">process</span><span class="pl-kos">.</span><span class="pl-en">memoryUsage</span><span class="pl-kos">(</span><span class="pl-kos">)</span><span class="pl-kos">.</span><span class="pl-c1">heapUsed</span> <span class="pl-c1">/</span> <span class="pl-c1">1024</span> <span class="pl-c1">/</span> <span class="pl-c1">1024</span><span class="pl-kos">;</span>
-  <span class="pl-smi">console</span><span class="pl-kos">.</span><span class="pl-en">log</span><span class="pl-kos">(</span><span class="pl-s">`heapUsed after full GC: <span class="pl-s1"><span class="pl-kos">${</span><span class="pl-s1">used</span><span class="pl-kos">.</span><span class="pl-en">toFixed</span><span class="pl-kos">(</span><span class="pl-c1">1</span><span class="pl-kos">)</span><span class="pl-kos">}</span></span> MB`</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
-<span class="pl-kos">}</span><span class="pl-kos">,</span> <span class="pl-c1">60000</span><span class="pl-kos">)</span><span class="pl-kos">;</span></pre></div>
+<pre lang="javascript" class="notranslate"><code class="notranslate">setInterval(() =&gt; {
+  global.gc();
+  const used = process.memoryUsage().heapUsed / 1024 / 1024;
+  console.log(`heapUsed after full GC: ${used.toFixed(1)} MB`);
+}, 60000);
+</code></pre>
 <p>手动 full GC 后 heapUsed 还在单调涨——<strong>泄漏实锤</strong>。如果手动 GC 后能回落，那就是"GC 懒 + 堆配置小"，调 <code class="notranslate">--max-old-space-size</code> 或者接受它。我们那次，手动 GC 后曲线照涨不误，进入下一步。</p>
 <h2>第二步：heapdump 双快照，找"# New 最多"的类型</h2>
-<div class="highlight highlight-source-js"><pre class="notranslate"><span class="pl-k">const</span> <span class="pl-s1">heapdump</span> <span class="pl-c1">=</span> <span class="pl-en">require</span><span class="pl-kos">(</span><span class="pl-s">'heapdump'</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
+<pre lang="javascript" class="notranslate"><code class="notranslate">const heapdump = require('heapdump');
 
-<span class="pl-c">// baseline：服务刚启动、预热完成时</span>
-<span class="pl-s1">heapdump</span><span class="pl-kos">.</span><span class="pl-en">writeSnapshot</span><span class="pl-kos">(</span><span class="pl-s">'/tmp/base.heapsnapshot'</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
+// baseline：服务刚启动、预热完成时
+heapdump.writeSnapshot('/tmp/base.heapsnapshot');
 
-<span class="pl-c">// 压测 / 跑 10 分钟业务流量后</span>
-<span class="pl-s1">heapdump</span><span class="pl-kos">.</span><span class="pl-en">writeSnapshot</span><span class="pl-kos">(</span><span class="pl-s">'/tmp/leak.heapsnapshot'</span><span class="pl-kos">)</span><span class="pl-kos">;</span></pre></div>
+// 压测 / 跑 10 分钟业务流量后
+heapdump.writeSnapshot('/tmp/leak.heapsnapshot');
+</code></pre>
 <p>用 Chrome DevTools（Memory 面板）打开两个快照，切到 <strong>Comparison</strong> 视图，按 <code class="notranslate"># New</code>（新增对象数）排序。泄漏的对象类型会排在最前面——因为它们是"只增不减"的。</p>
 <p>我们那次的结果：第一名是 <code class="notranslate">Timeout</code> 对象，第二名是一堆闭包引用的 <code class="notranslate">IncomingMessage</code>（也就是 <code class="notranslate">req</code>）。看到 <code class="notranslate">Timeout</code> 排第一时我愣了一下：timer 对象本身才几十字节，怎么会是泄漏元凶？<strong>这是 heapdump 新手最容易误判的地方</strong>：要看的不是 Shallow Size（对象自身大小），是 <strong>Retained Size（保留大小）</strong>——"如果这个对象消失，能连带释放多少内存"。一个 100 字节的 timer，通过闭包引用链，可能 retain 着 10MB 的请求上下文。点开 retainers 链一层层展开，真相就出来了。</p>
 <h2>第三步：真凶——30 秒的 setTimeout 钉住了整个请求上下文</h2>
 <p>顺着 retainers 链往上找，定位到一段"祖传"中间件：</p>
-<div class="highlight highlight-source-js"><pre class="notranslate"><span class="pl-c">// 问题代码：一个"慢请求告警"中间件</span>
-<span class="pl-s1">app</span><span class="pl-kos">.</span><span class="pl-en">use</span><span class="pl-kos">(</span><span class="pl-kos">(</span><span class="pl-s1">req</span><span class="pl-kos">,</span> <span class="pl-s1">res</span><span class="pl-kos">,</span> <span class="pl-s1">next</span><span class="pl-kos">)</span> <span class="pl-c1">=&gt;</span> <span class="pl-kos">{</span>
-  <span class="pl-k">const</span> <span class="pl-s1">timer</span> <span class="pl-c1">=</span> <span class="pl-en">setTimeout</span><span class="pl-kos">(</span><span class="pl-kos">(</span><span class="pl-kos">)</span> <span class="pl-c1">=&gt;</span> <span class="pl-kos">{</span>
-    <span class="pl-s1">logger</span><span class="pl-kos">.</span><span class="pl-en">warn</span><span class="pl-kos">(</span><span class="pl-s">'slow request'</span><span class="pl-kos">,</span> <span class="pl-s1">req</span><span class="pl-kos">.</span><span class="pl-c1">url</span><span class="pl-kos">)</span><span class="pl-kos">;</span>  <span class="pl-c">// req 被闭包捕获</span>
-  <span class="pl-kos">}</span><span class="pl-kos">,</span> <span class="pl-c1">30000</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
-  <span class="pl-c">// res 正常返回了，但 timer 没清！</span>
-  <span class="pl-s1">next</span><span class="pl-kos">(</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
-<span class="pl-kos">}</span><span class="pl-kos">)</span><span class="pl-kos">;</span></pre></div>
+<pre lang="javascript" class="notranslate"><code class="notranslate">// 问题代码：一个"慢请求告警"中间件
+app.use((req, res, next) =&gt; {
+  const timer = setTimeout(() =&gt; {
+    logger.warn('slow request', req.url);  // req 被闭包捕获
+  }, 30000);
+  // res 正常返回了，但 timer 没清！
+  next();
+});
+</code></pre>
 <p>逻辑是：如果 30 秒后请求还没结束，打一条慢日志。问题在于：<strong>正常请求 200ms 就返回了，但这个 30 秒的 timer 还在事件循环里躺着</strong>，而它的回调闭包捕获了 <code class="notranslate">req</code>——<code class="notranslate">req</code> 又引用着 <code class="notranslate">res</code>、中间件链、路由上下文、甚至 body parser 塞进来的解析结果。整个对象图，在这 30 秒里一个字节都释放不了。</p>
 <p>高 QPS 下算笔账：每秒 500 请求 × 30 秒 = <strong>任意时刻有 15000 个"已经结束"的请求上下文被 timer 钉在内存里</strong>。每个上下文几十 KB，就是几百 MB。这完美解释了"QPS 越高涨得越快"——泄漏速率 = QPS × 单请求残留 × 残留时长。</p>
 <p>修复是两行：</p>
-<div class="highlight highlight-source-js"><pre class="notranslate"><span class="pl-s1">app</span><span class="pl-kos">.</span><span class="pl-en">use</span><span class="pl-kos">(</span><span class="pl-kos">(</span><span class="pl-s1">req</span><span class="pl-kos">,</span> <span class="pl-s1">res</span><span class="pl-kos">,</span> <span class="pl-s1">next</span><span class="pl-kos">)</span> <span class="pl-c1">=&gt;</span> <span class="pl-kos">{</span>
-  <span class="pl-k">const</span> <span class="pl-s1">timer</span> <span class="pl-c1">=</span> <span class="pl-en">setTimeout</span><span class="pl-kos">(</span><span class="pl-kos">(</span><span class="pl-kos">)</span> <span class="pl-c1">=&gt;</span> <span class="pl-kos">{</span>
-    <span class="pl-s1">logger</span><span class="pl-kos">.</span><span class="pl-en">warn</span><span class="pl-kos">(</span><span class="pl-s">'slow request'</span><span class="pl-kos">,</span> <span class="pl-s1">req</span><span class="pl-kos">.</span><span class="pl-c1">url</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
-  <span class="pl-kos">}</span><span class="pl-kos">,</span> <span class="pl-c1">30000</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
-  <span class="pl-s1">timer</span><span class="pl-kos">.</span><span class="pl-en">unref</span><span class="pl-kos">(</span><span class="pl-kos">)</span><span class="pl-kos">;</span>                              <span class="pl-c">// 不让 timer 阻止进程退出</span>
-  <span class="pl-s1">res</span><span class="pl-kos">.</span><span class="pl-en">on</span><span class="pl-kos">(</span><span class="pl-s">'finish'</span><span class="pl-kos">,</span> <span class="pl-kos">(</span><span class="pl-kos">)</span> <span class="pl-c1">=&gt;</span> <span class="pl-en">clearTimeout</span><span class="pl-kos">(</span><span class="pl-s1">timer</span><span class="pl-kos">)</span><span class="pl-kos">)</span><span class="pl-kos">;</span> <span class="pl-c">// 响应结束立刻清理</span>
-  <span class="pl-s1">next</span><span class="pl-kos">(</span><span class="pl-kos">)</span><span class="pl-kos">;</span>
-<span class="pl-kos">}</span><span class="pl-kos">)</span><span class="pl-kos">;</span></pre></div>
+<pre lang="javascript" class="notranslate"><code class="notranslate">app.use((req, res, next) =&gt; {
+  const timer = setTimeout(() =&gt; {
+    logger.warn('slow request', req.url);
+  }, 30000);
+  timer.unref();                              // 不让 timer 阻止进程退出
+  res.on('finish', () =&gt; clearTimeout(timer)); // 响应结束立刻清理
+  next();
+});
+</code></pre>
 <p><code class="notranslate">unref()</code> 让 timer 不再阻止事件循环退出（顺手治了"优雅停机卡住"的毛病），<code class="notranslate">res.on('finish')</code> 保证响应一结束 timer 就被清掉——<strong>创建 timer 的地方，必须同时写好它的葬礼</strong>。</p>
 <h2>更深一层：Node 泄漏的"惯犯名单"</h2>
 <p>这次是 timer，但 Node 内存泄漏的元凶高度集中，排查时可以按这个名单逐个过：</p>
